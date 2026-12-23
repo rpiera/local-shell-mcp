@@ -17,6 +17,7 @@ test ! -e .env.fork || { echo "Environment file already exists"; exit 1; }
 {
   printf 'LOCAL_SHELL_MCP_PORT=8766\n'
   printf 'LOCAL_SHELL_MCP_AUTH_MODE=oauth\n'
+  printf 'LOCAL_SHELL_MCP_STATE_BACKEND=sqlite\n'
   printf 'LOCAL_SHELL_MCP_OAUTH_ADMIN_PIN=%s\n' "$(openssl rand -hex 16)"
   printf 'LOCAL_SHELL_MCP_OAUTH_JWT_SECRET=%s\n' "$(openssl rand -hex 32)"
   printf 'LOCAL_SHELL_MCP_PUBLIC_BASE_URL=\n'
@@ -27,7 +28,7 @@ mkdir -p workspaces/default
 docker compose --env-file .env.fork -p lsm-fork up --build -d
 ```
 
-Open `http://127.0.0.1:8766/ui/`. Keep the credentials private. The workspace bind mount is local to this checkout; the named credentials volume is scoped to the Compose project. Keep the controller behind a trusted network boundary. Choose another project and port when running more than one installation. Follow the upstream OAuth and worker guides before granting any write or execution permissions.
+Open `http://127.0.0.1:8766/ui/`. Keep the credentials private. The integrated WebUI requires SQLite, which is the default for fresh fork Compose installations. The workspace bind mount is local to this checkout and contains controller state; the named credentials volume is scoped to the Compose project. Do not switch an existing controller's state backend without a separate migration. Keep the controller behind a trusted network boundary. Choose another project and port when running more than one installation. Follow the upstream OAuth and worker guides before granting any write or execution permissions.
 
 No tunnel or terminal-only public host is required for a local test. The optional inherited tunnel profile is not started by this command.
 

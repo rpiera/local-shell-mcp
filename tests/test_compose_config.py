@@ -87,3 +87,12 @@ def test_remote_invite_ttl_defaults_are_consistent_across_compose_and_env() -> N
         f"LOCAL_SHELL_MCP_REMOTE_INVITE_TTL_S:-{default_ttl_s}" in compose
     )
     assert f"LOCAL_SHELL_MCP_REMOTE_INVITE_TTL_S={default_ttl_s}" in example
+
+
+def test_fork_compose_defaults_to_sqlite_for_integrated_webui() -> None:
+    compose = Path("docker-compose.yml").read_text(encoding="utf-8")
+    example = Path(".env.example").read_text(encoding="utf-8")
+    deployment = Path("FORK-DEPLOYMENT.md").read_text(encoding="utf-8")
+    assert "LOCAL_SHELL_MCP_STATE_BACKEND:-sqlite" in compose
+    assert "LOCAL_SHELL_MCP_STATE_BACKEND=sqlite" in example
+    assert "LOCAL_SHELL_MCP_STATE_BACKEND=sqlite" in deployment
