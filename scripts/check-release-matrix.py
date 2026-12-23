@@ -6,7 +6,7 @@ from pathlib import Path
 import yaml
 
 REPO = Path(__file__).resolve().parents[1]
-RELEASE = REPO / ".github" / "workflows" / "release.yml"
+RELEASE = REPO / ".github" / "upstream-workflows" / "release.yml"
 DOCKERFILE = REPO / "Dockerfile"
 SNAPCRAFT = REPO / "snap" / "snapcraft.yaml"
 VSCODE_PACKAGE_SCRIPT = REPO / "vscode-extension" / "scripts" / "package-vsix.cjs"

@@ -31,7 +31,9 @@ The frontend workspace uses Bun; consult `ui/workspace/package.json` and CI for 
 - Focused regression tests with representative positive and negative cases.
 - `ruff check .`, relevant pytest tests, then the applicable full CI jobs.
 - `mkdocs build --strict` for documentation changes; review localization checks in `scripts/`.
-- Check wheel, standalone, Docker and other release formats when adding runtime assets/dependencies. The Python package is built from `src/local_shell_mcp`; standalone builds have explicit data inclusion rules in `.github/workflows/release.yml`.
+- Check wheel, standalone, Docker and other release formats when adding runtime assets/dependencies. The Python package is built from `src/local_shell_mcp`; standalone builds have explicit data inclusion rules in `.github/upstream-workflows/release.yml`.
 - Inspect `git diff --check` and the complete staged diff. Do not commit generated binaries, caches, secrets or unrelated changes.
 
 Use `scripts/dev-mcp.sh`, `scripts/dev-http.sh`, `scripts/probe-mcp.py`, `scripts/test-rest.sh` and current CLI help for development smoke tests; read scripts before running them. Do not assume default ports or state locations are safe on a shared machine. Follow the release workflow in CONTRIBUTING.md only when acting as an authorized maintainer.
+
+**Fork distribution policy:** the upstream workflow is an inactive reference. Do not publish packages, container images, extensions or deploy Pages using it. Work on this fork from source; publication of reviewed source is a separate maintainer decision.

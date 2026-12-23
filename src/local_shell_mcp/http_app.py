@@ -365,4 +365,7 @@ def build_http_app() -> FastAPI:
         _register_browser_routes(app)
 
     app.router.routes.extend(ui_routes())
+    from .terminal_public import install_terminal_public_ingress
+
+    install_terminal_public_ingress(app)
     return app

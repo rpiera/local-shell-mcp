@@ -400,9 +400,13 @@ def _build_mcp_http_app(mcp):  # noqa: ANN001
     if settings.auth_mode != "none":
         app.add_middleware(AuthMiddleware)
     app.add_middleware(RequestBodyLimitMiddleware)
-    # Must be outermost so browser preflights from the MCP App sandbox do not
-    # reach OAuth middleware. Actual API requests still require bearer auth.
+    # Browser preflights from the MCP App sandbox must not reach OAuth
+    # middleware. The optional terminal-only Host filter is outermost so
+    # unrelated paths are denied even before CORS handling.
     app.add_middleware(EmbeddedUiCorsMiddleware)
+    from .terminal_public import install_terminal_public_ingress
+
+    install_terminal_public_ingress(app)
     return app
 
 
@@ -432,6 +436,9 @@ def run_mcp() -> None:
         if settings.auth_mode != "none":
             app.add_middleware(AuthMiddleware)
         app.add_middleware(RequestBodyLimitMiddleware)
+        from .terminal_public import install_terminal_public_ingress
+
+        install_terminal_public_ingress(app)
         _run_uvicorn(app, settings)
         return
 

@@ -30,3 +30,12 @@ src/local_shell_mcp/ui_runtime/
 .local-shell-mcp
 coverage.json
 coverage.xml
+
+# Never send local environment files or nested developer state to the build.
+.env
+.env.*
+**/.env
+**/.env.*
+!.env.example
+**/.local-shell-mcp
+**/node_modules

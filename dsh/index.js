@@ -206,7 +206,7 @@ export async function apply(ctx, rawConfig = {}) {
 
   async function connectClient(label, onClose, configure, extraHeaders) {
     const client = new Client(
-      { name: `local-shell-mcp-dsh-${label}`, version: '6.1.6+imremote.3' },
+      { name: `local-shell-mcp-dsh-${label}`, version: '6.1.6+imremote.4' },
       { capabilities: {} },
     )
     if (configure) configure(client)

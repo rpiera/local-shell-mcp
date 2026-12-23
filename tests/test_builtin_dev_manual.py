@@ -39,7 +39,7 @@ def test_bundled_manual_available_without_installation(tmp_path, monkeypatch):
 
 
 def test_standalone_release_includes_bundled_skills():
-    workflow = Path(__file__).resolve().parents[1] / ".github/workflows/release.yml"
+    workflow = Path(__file__).resolve().parents[1] / ".github/upstream-workflows/release.yml"
     assert "--add-data src/local_shell_mcp/builtin_skills:local_shell_mcp/builtin_skills" in (
         workflow.read_text(encoding="utf-8")
     )

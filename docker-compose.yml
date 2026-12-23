@@ -1,7 +1,9 @@
 services:
   local-shell-mcp:
-    image: fwerkor/local-shell-mcp:latest
-    container_name: local-shell-mcp
+    # Build this checkout; never pull an upstream image as if it were the fork.
+    image: local-shell-mcp:fork-local
+    build: .
+    pull_policy: build
     restart: unless-stopped
     ports:
       - "127.0.0.1:${LOCAL_SHELL_MCP_PORT:-8765}:${LOCAL_SHELL_MCP_PORT:-8765}"
@@ -9,15 +11,15 @@ services:
       LOCAL_SHELL_MCP_MODE: "mcp"
       LOCAL_SHELL_MCP_HOST: "0.0.0.0"
       LOCAL_SHELL_MCP_PORT: "${LOCAL_SHELL_MCP_PORT:-8765}"
-      # The published port is loopback-only; trust proxy headers from the optional
-      # cloudflared sidecar so request.client contains the public caller address.
-      LOCAL_SHELL_MCP_FORWARDED_ALLOW_IPS: "${LOCAL_SHELL_MCP_FORWARDED_ALLOW_IPS:-*}"
+      # Trust only explicitly configured proxy peers; do not trust arbitrary forwarded headers.
+      LOCAL_SHELL_MCP_FORWARDED_ALLOW_IPS: "${LOCAL_SHELL_MCP_FORWARDED_ALLOW_IPS:-127.0.0.1}"
       LOCAL_SHELL_MCP_LOG_LEVEL: "${LOCAL_SHELL_MCP_LOG_LEVEL:-WARNING}"
       LOCAL_SHELL_MCP_WORKSPACE_ROOT: "/workspace"
       LOCAL_SHELL_MCP_AUTH_MODE: "${LOCAL_SHELL_MCP_AUTH_MODE:-oauth}"
       LOCAL_SHELL_MCP_MCP_SESSION_IDLE_TIMEOUT_S: "${LOCAL_SHELL_MCP_MCP_SESSION_IDLE_TIMEOUT_S:-180}"
       LOCAL_SHELL_MCP_MCP_MAX_SESSIONS: "${LOCAL_SHELL_MCP_MCP_MAX_SESSIONS:-1024}"
       LOCAL_SHELL_MCP_PUBLIC_BASE_URL: "${LOCAL_SHELL_MCP_PUBLIC_BASE_URL:-}"
+      LOCAL_SHELL_MCP_TERMINAL_PUBLIC_BASE_URL: "${LOCAL_SHELL_MCP_TERMINAL_PUBLIC_BASE_URL:-}"
       LOCAL_SHELL_MCP_OAUTH_ADMIN_PIN: "${LOCAL_SHELL_MCP_OAUTH_ADMIN_PIN:-}"
       LOCAL_SHELL_MCP_OAUTH_JWT_SECRET: "${LOCAL_SHELL_MCP_OAUTH_JWT_SECRET:-}"
       LOCAL_SHELL_MCP_ALLOW_FULL_CONTAINER: "${LOCAL_SHELL_MCP_ALLOW_FULL_CONTAINER:-false}"
@@ -60,7 +62,6 @@ services:
   # Optional Cloudflare Tunnel sidecar. This does not use Cloudflare Access.
   cloudflared:
     image: cloudflare/cloudflared:latest
-    container_name: local-shell-mcp-cloudflared
     restart: unless-stopped
     profiles: ["tunnel"]
     command: tunnel --no-autoupdate run --token ${CLOUDFLARE_TUNNEL_TOKEN}

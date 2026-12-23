@@ -55,7 +55,7 @@ if (!inlineTerminalResult.success) {
   for (const log of inlineTerminalResult.logs) console.error(log)
   process.exit(1)
 }
-for (const asset of ["logo.svg", "favicon.svg", "third-party-notices.txt"]) {
+for (const asset of ["logo.svg", "favicon.svg", "third-party-notices.txt", "terminal-third-party-notices.txt"]) {
   await Bun.write(resolve(staticDir, asset), Bun.file(resolve(root, "static", asset)))
 }
 const liveScriptPath = resolve(staticDir, "live-workspace.js")
@@ -74,7 +74,8 @@ await rm(liveScriptPath, { force: true })
 await rm(liveStylePath, { force: true })
 const terminalJs = (await Bun.file(resolve(staticDir, "terminal-inline.js")).text()).replaceAll("</script", "<\\/script")
 const terminalCss = (await Bun.file(resolve(staticDir, "terminal-inline.css")).text()).replaceAll("</style", "<\\/style")
-const terminalHtml = `<!doctype html><html><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/><title>Inline Terminal</title><style>${terminalCss}</style></head><body><script type="module">${terminalJs}</script></body></html>`
+const terminalNotices = (await Bun.file(resolve(staticDir, "terminal-third-party-notices.txt")).text()).replaceAll("</script", "<\\/script")
+const terminalHtml = `<!doctype html><html><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/><title>Inline Terminal</title><style>${terminalCss}</style><script type="text/plain" id="terminal-third-party-notices">${terminalNotices}</script></head><body><script type="module">${terminalJs}</script></body></html>`
 await Bun.write(resolve(staticDir, "terminal-inline.html"), terminalHtml)
 await rm(resolve(staticDir, "terminal-inline.js"), { force: true })
 await rm(resolve(staticDir, "terminal-inline.css"), { force: true })

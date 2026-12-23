@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "local-shell-mcp"
-version = "6.1.6+imremote.3"
+version = "6.1.6+imremote.4"
 description = "A self-hosted AI workspace and OAuth MCP control plane for shell, files, browser automation, and remote machines."
 readme = "README.md"
 requires-python = ">=3.11"
@@ -79,8 +79,9 @@ docs = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/fwerkor/local-shell-mcp"
-Repository = "https://github.com/fwerkor/local-shell-mcp"
+Homepage = "https://github.com/rpiera/local-shell-mcp"
+Repository = "https://github.com/rpiera/local-shell-mcp"
+Upstream = "https://github.com/fwerkor/local-shell-mcp"
 
 [project.scripts]
 local-shell-mcp = "local_shell_mcp.main:main"
