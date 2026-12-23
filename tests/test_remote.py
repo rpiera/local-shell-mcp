@@ -8,6 +8,7 @@ import sys
 import threading
 import urllib.error
 from io import BytesIO
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -652,6 +653,8 @@ def test_worker_post_json_uses_curl_and_parses_success(monkeypatch):
     def fake_run(command, *, input, capture_output, check, creationflags):  # noqa: A002
         calls.append((command, input, check, creationflags))
         assert capture_output is True
+        header_path = Path(command[command.index("--header") + 1][1:])
+        assert header_path.read_text() == "Authorization: Bearer token\n"
         return subprocess.CompletedProcess(
             command,
             0,
@@ -680,7 +683,8 @@ def test_worker_post_json_uses_curl_and_parses_success(monkeypatch):
         "-sS",
         "-L",
     ]
-    assert ["-H", "Authorization: Bearer token"] in [command[index : index + 2] for index in range(len(command) - 1)]
+    assert not any("Bearer token" in arg for arg in command)
+    assert not Path(command[command.index("--header") + 1][1:]).exists()
     assert command[-1] == "https://example.test/remote/register"
     assert body == b'{"invite": "abc"}'
     assert check is False

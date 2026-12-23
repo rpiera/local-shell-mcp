@@ -37,7 +37,7 @@ _AGENT_CONTROL = frozenset({"session_manage", "plan_manage"})
 # expose them through the general Agent dispatch path.
 _SEPARATE_TOOLS = frozenset({
     "mcp_tool_search", "mcp_tool_inspect", "mcp_tool_call",
-    "workspace_open", "open_live_workspace", "live_workspace_reconnect",
+    "workspace_open", "terminal_open", "open_live_workspace", "live_workspace_reconnect",
 })
 # Explicit classification is intentional: MCP safety annotations are hints,
 # not an authorization contract. New native tools stay denied until audited.
