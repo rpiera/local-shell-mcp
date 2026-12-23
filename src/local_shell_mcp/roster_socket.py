@@ -49,6 +49,8 @@ async def roster_socket(path_value: str | None, snapshot=_live_snapshot):
     if not path_value:
         yield
         return
+    if os.name != "posix":
+        raise ValueError("Roster sockets require a Unix controller")
     path = Path(path_value)
     _prepare(path)
 

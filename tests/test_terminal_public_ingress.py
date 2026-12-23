@@ -7,7 +7,12 @@ from starlette.routing import Route, WebSocketRoute
 from starlette.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
-from local_shell_mcp.terminal_public import install_terminal_public_ingress
+from local_shell_mcp.terminal_public import (
+    _request_hostname,
+    install_terminal_public_ingress,
+    is_terminal_public_host,
+    terminal_public_origin,
+)
 
 PUBLIC = "https://terminal.example.test"
 PRIVATE = "https://controller.example.test"
@@ -90,3 +95,68 @@ def test_inline_terminal_has_bundled_license_notices():
     for name in ("@modelcontextprotocol/ext-apps", "@modelcontextprotocol/sdk",
                  "@xterm/addon-fit", "@xterm/xterm", "zod 4.4.3", "zod-to-json-schema"):
         assert name in notices
+
+
+
+@pytest.mark.parametrize("origin", [
+    "http://terminal.example.test",
+    "https://",
+    "https://demo@terminal.example.test",
+    "https://demo:password@terminal.example.test",
+    "https://terminal.example.test/path",
+    "https://terminal.example.test?query=1",
+    "https://terminal.example.test#fragment",
+])
+def test_public_terminal_rejects_non_origin_configuration(monkeypatch, origin):
+    monkeypatch.setenv("LOCAL_SHELL_MCP_TERMINAL_PUBLIC_BASE_URL", origin)
+    with pytest.raises(ValueError, match="HTTPS origin"):
+        terminal_public_origin()
+
+
+def test_public_terminal_host_and_lifespan(monkeypatch):
+    monkeypatch.setenv("LOCAL_SHELL_MCP_TERMINAL_PUBLIC_BASE_URL", "  " + PUBLIC + "/  ")
+    assert terminal_public_origin() == PUBLIC
+    assert is_terminal_public_host("TERMINAL.EXAMPLE.TEST")
+    assert is_terminal_public_host("terminal.example.test.")
+    assert not is_terminal_public_host(None)
+    assert not is_terminal_public_host("controller.example.test")
+
+    with TestClient(make_app(monkeypatch), base_url=PUBLIC) as client:
+        assert client.get("/api/ui/terminals").text == "downstream"
+        assert client.get("/mcp", headers={"host": "terminal.example.test."}).status_code == 404
+
+
+def test_public_terminal_rejects_malformed_host(monkeypatch):
+    client = TestClient(make_app(monkeypatch), base_url=PUBLIC)
+    assert client.get("/api/ui/terminals", headers={"host": "[invalid"}).status_code == 400
+    with pytest.raises(WebSocketDisconnect) as error, client.websocket_connect(
+        "wss://terminal.example.test/ui/ws/shell", headers={"host": "[invalid"}
+    ):
+        pytest.fail("malformed websocket Host reached downstream")
+    assert error.value.code == 4400
+
+
+
+@pytest.mark.parametrize("host", ["bad host", "example.test:invalid", "example.test:99999", "example.test:0", "[::1]junk", "example.test/path", "."])
+def test_public_terminal_rejects_invalid_authorities(monkeypatch, host):
+    client = TestClient(make_app(monkeypatch), base_url=PUBLIC)
+    assert client.get("/api/ui/terminals", headers={"host": host}).status_code == 400
+
+
+def test_duplicate_host_headers_and_absent_header():
+    scope = {
+        "type": "http", "scheme": "https", "server": ("controller.example.test", 443),
+        "path": "/", "headers": [],
+    }
+    assert _request_hostname(scope) == "controller.example.test"
+    scope["headers"] = [(b"host", b"TERMINAL.EXAMPLE.TEST:443")]
+    assert _request_hostname(scope) == "terminal.example.test"
+    scope["headers"].append((b"host", b"controller.example.test"))
+    with pytest.raises(ValueError, match="Duplicate Host"):
+        _request_hostname(scope)
+
+
+def test_public_terminal_rejects_invalid_origin_authority(monkeypatch):
+    monkeypatch.setenv("LOCAL_SHELL_MCP_TERMINAL_PUBLIC_BASE_URL", "https://terminal.example.test:bad")
+    with pytest.raises(ValueError):
+        terminal_public_origin()
