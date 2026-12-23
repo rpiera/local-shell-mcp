@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import ast
 import asyncio
 import contextlib
 import json
@@ -250,6 +251,87 @@ def _window_center(bounds: dict[str, Any]) -> tuple[int, int]:
 def _is_kde_wayland(env: dict[str, str]) -> bool:
     desktop = str(env.get("XDG_CURRENT_DESKTOP") or "").upper()
     return _session_type(env) == "wayland" and "KDE" in desktop
+
+
+def _is_gnome_wayland(env: dict[str, str]) -> bool:
+    return _session_type(env) == "wayland" and "GNOME" in env.get("XDG_CURRENT_DESKTOP", "").upper()
+
+
+_GNOME_WINDOW_CONTROL = "dev.avifenesh.ComputerUseLinux.WindowControl"
+
+
+def _gnome_window_control(env: dict[str, str], method: str, *args: str) -> str:
+    """Use the optional computer-use-linux GNOME Shell extension."""
+    try:
+        result = subprocess.run(
+            ["gdbus", "call", "--session", "--timeout", "3",
+             "--dest", _GNOME_WINDOW_CONTROL,
+             "--object-path", "/dev/avifenesh/ComputerUseLinux/WindowControl",
+             "--method", f"{_GNOME_WINDOW_CONTROL}.{method}", *args],
+            env={**os.environ, **env}, capture_output=True, text=True, timeout=4, check=True,
+        )
+        return result.stdout.strip()
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise GuiUnavailableError("GNOME compositor window control is unavailable; enable the computer-use-linux extension") from exc
+
+
+def _gnome_window_geometries_sync(env: dict[str, str]) -> list[dict[str, Any]]:
+    try:
+        payload = json.loads(ast.literal_eval(_gnome_window_control(env, "ListWindows"))[0])
+    except (SyntaxError, ValueError, TypeError, IndexError) as exc:
+        raise GuiUnavailableError("Invalid GNOME compositor window response") from exc
+    if not isinstance(payload, list):
+        raise GuiUnavailableError("Invalid GNOME compositor window response")
+    return [window for window in payload if isinstance(window, dict)]
+
+
+def _correct_gnome_wayland_data_geometry(
+    data: dict[str, Any], env: dict[str, str], *, geometries: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """Never infer GNOME screen coordinates from AT-SPI alone."""
+    if not _is_gnome_wayland(env):
+        return data
+    available = _gnome_window_geometries_sync(env) if geometries is None else geometries
+
+    def correct(raw: dict[str, Any]) -> dict[str, Any]:
+        pid, title = raw.get("pid"), str(raw.get("title") or "")
+        matches = [item for item in available if pid and title and item.get("pid") == pid
+                   and item.get("title") == title and _bounds_tuple(item.get("bounds")) is not None
+                   and isinstance(item.get("window_id"), int)]
+        old = _bounds_tuple(raw.get("bounds"))
+        if len(matches) != 1 or old is None:
+            raise GuiUnavailableError("GNOME target has no unique compositor window matching its PID and title")
+        match = matches[0]
+        if raw.get("gnome_window_id", match["window_id"]) != match["window_id"]:
+            raise GuiStaleStateError("GNOME compositor window identity changed")
+        return {**raw, "bounds": dict(match["bounds"]), "gnome_window_id": match["window_id"],
+                "active": bool(match.get("focused")), "geometry_authoritative": True}
+
+    result = dict(data)
+    if isinstance(data.get("windows"), list):
+        windows = []
+        for raw in data["windows"]:
+            if not isinstance(raw, dict):
+                continue
+            try:
+                windows.append(correct(raw))
+            except GuiUnavailableError:
+                windows.append({**raw, "geometry_authoritative": False})
+        result["windows"] = windows
+    if isinstance(data.get("window"), dict):
+        raw = data["window"]
+        corrected = correct(raw)
+        result["window"] = corrected
+        dx = corrected["bounds"]["x"] - raw["bounds"]["x"]
+        dy = corrected["bounds"]["y"] - raw["bounds"]["y"]
+        elements = []
+        for element in data.get("elements", []):
+            bounds = element.get("bounds")
+            if _bounds_tuple(bounds) is not None:
+                element = {**element, "bounds": {**bounds, "x": bounds["x"] + dx, "y": bounds["y"] + dy}}
+            elements.append(element)
+        result["elements"] = elements
+    return result
 
 
 def _kde_wayland_window_geometries_sync(
@@ -1536,6 +1618,12 @@ class LinuxGuiBackend:
     def _list_data(self, env: dict[str, str] | None = None) -> dict[str, Any]:
         selected_env = env if env is not None else self._env
         data = self._helper({"command": "list"}, selected_env)
+        if selected_env is not None and _is_gnome_wayland(selected_env):
+            try:
+                return _correct_gnome_wayland_data_geometry(data, selected_env)
+            except GuiUnavailableError:
+                return {**data, "windows": [{**item, "geometry_authoritative": False}
+                                             for item in data.get("windows", []) if isinstance(item, dict)]}
         if selected_env is not None and _is_kde_wayland(selected_env):
             return _kde_wayland_authoritative_data(data, selected_env)
         return data
@@ -1611,7 +1699,9 @@ class LinuxGuiBackend:
                 },
                 env,
             )
-            if _is_kde_wayland(env):
+            if _is_gnome_wayland(env):
+                data = await to_thread(_correct_gnome_wayland_data_geometry, data, env)
+            elif _is_kde_wayland(env):
                 data = await to_thread(
                     _correct_kde_wayland_data_geometry,
                     data,
@@ -1682,13 +1772,21 @@ class LinuxGuiBackend:
                         },
                         env,
                     )
-                    if _is_kde_wayland(env):
+                    if _is_gnome_wayland(env):
+                        refreshed = await to_thread(_correct_gnome_wayland_data_geometry, refreshed, env)
+                    elif _is_kde_wayland(env):
                         refreshed = await to_thread(
                             _correct_kde_wayland_data_geometry,
                             refreshed,
                             env,
                         )
                 refreshed_record = refreshed.get("window")
+                if _is_gnome_wayland(env) and (
+                    not isinstance(refreshed_record, dict)
+                    or not refreshed_record.get("active")
+                    or refreshed_record.get("gnome_window_id") != record.get("gnome_window_id")
+                ):
+                    raise GuiStaleStateError("GNOME target changed or lost focus during capture")
                 if not isinstance(refreshed_record, dict) or _bounds_tuple(
                     refreshed_record.get("bounds")
                 ) != _bounds_tuple(record.get("bounds")):
@@ -1732,13 +1830,21 @@ class LinuxGuiBackend:
                         },
                         env,
                     )
-                    if _is_kde_wayland(env):
+                    if _is_gnome_wayland(env):
+                        post_capture = await to_thread(_correct_gnome_wayland_data_geometry, post_capture, env)
+                    elif _is_kde_wayland(env):
                         post_capture = await to_thread(
                             _correct_kde_wayland_data_geometry,
                             post_capture,
                             env,
                         )
                 post_capture_record = post_capture.get("window")
+                if _is_gnome_wayland(env) and (
+                    not isinstance(post_capture_record, dict)
+                    or not post_capture_record.get("active")
+                    or post_capture_record.get("gnome_window_id") != record.get("gnome_window_id")
+                ):
+                    raise GuiStaleStateError("GNOME target changed or lost focus during capture")
                 if not isinstance(post_capture_record, dict) or _bounds_tuple(
                     post_capture_record.get("bounds")
                 ) != _bounds_tuple(record.get("bounds")):
@@ -1808,6 +1914,26 @@ class LinuxGuiBackend:
         focus_action: dict[str, Any] = {"type": "focus"}
         if deadline is not None:
             focus_action["_observation_deadline"] = deadline
+        if _is_gnome_wayland(env):
+            _assert_action_fresh(focus_action, stale_hint="call gui_state again")
+            current = await to_thread(_correct_gnome_wayland_data_geometry, {"window": window}, env)
+            target = current["window"]
+            if _bounds_tuple(target["bounds"]) != _bounds_tuple(window["bounds"]):
+                raise GuiStaleStateError("GNOME target geometry changed; call gui_state again")
+            if not target["active"]:
+                response = await to_thread(_gnome_window_control, env, "ActivateWindow", str(target["gnome_window_id"]))
+                if not response.startswith("(true,"):
+                    raise GuiUnavailableError("GNOME compositor refused to activate the target")
+            verify_deadline = time.monotonic() + 1.5
+            while time.monotonic() < verify_deadline:
+                _assert_action_fresh(focus_action, stale_hint="call gui_state again")
+                verified = (await to_thread(_correct_gnome_wayland_data_geometry, {"window": target}, env))["window"]
+                if verified["active"]:
+                    if _bounds_tuple(verified["bounds"]) != _bounds_tuple(window["bounds"]):
+                        raise GuiStaleStateError("GNOME target geometry changed; call gui_state again")
+                    return
+                await asyncio.sleep(0.05)
+            raise GuiUnavailableError("GNOME compositor did not focus the target window")
         if _is_kde_wayland(env) and str(window.get("id") or "").startswith("kwin:"):
             _assert_action_fresh(focus_action, stale_hint="call gui_state again")
             await to_thread(_focus_kde_wayland_window_sync, window, env)
@@ -2198,7 +2324,7 @@ class LinuxGuiBackend:
         assert_observation_fresh()
 
         wayland_offset = (0, 0)
-        if action.get("_focus_prepared"):
+        if action.get("_focus_prepared") or _is_gnome_wayland(env):
             await self._focus_window(window, env, deadline=deadline)
             if _is_kde_wayland(env) and str(window.get("id") or "").startswith("kwin:"):
                 refreshed_window = await to_thread(
@@ -2219,7 +2345,9 @@ class LinuxGuiBackend:
                     env,
                 )
                 raw_refreshed_window = refreshed.get("window")
-                if _is_kde_wayland(env):
+                if _is_gnome_wayland(env):
+                    refreshed = await to_thread(_correct_gnome_wayland_data_geometry, refreshed, env)
+                elif _is_kde_wayland(env):
                     refreshed = await to_thread(
                         _correct_kde_wayland_data_geometry,
                         refreshed,
@@ -2270,7 +2398,7 @@ class LinuxGuiBackend:
                     "refresh the observation and try again"
                 )
             resolved_bounds = dict(bounds)
-            if _is_kde_wayland(env):
+            if _is_kde_wayland(env) or _is_gnome_wayland(env):
                 resolved_bounds["x"] = normalized_bounds[0] + wayland_offset[0]
                 resolved_bounds["y"] = normalized_bounds[1] + wayland_offset[1]
             locator = {**locator, "bounds": resolved_bounds}
@@ -2291,7 +2419,7 @@ class LinuxGuiBackend:
                 env,
             )
             assert_observation_fresh()
-        elif not action.get("_focus_prepared"):
+        elif not action.get("_focus_prepared") and not _is_gnome_wayland(env):
             await self._focus_window(window, env, deadline=deadline)
             assert_observation_fresh()
 

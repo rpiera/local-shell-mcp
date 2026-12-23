@@ -667,3 +667,25 @@ async def test_linux_invoke_does_not_fall_back_to_pointer(monkeypatch, supported
         with pytest.raises(linux._SemanticActionUnavailableError):
             await backend.perform_action(*args)
     assert calls == ["semantic_action"]
+
+
+def test_gnome_window_geometry_requires_unique_pid_title():
+    from local_shell_mcp.gui.linux import _correct_gnome_wayland_data_geometry
+
+    env = {"XDG_CURRENT_DESKTOP": "GNOME", "WAYLAND_DISPLAY": "wayland-0"}
+    raw = {"window": {"id": "test", "pid": 42, "title": "Editor",
+                      "bounds": {"x": 0, "y": 0, "width": 500, "height": 400}},
+           "elements": [{"id": "button", "bounds": {"x": 10, "y": 20, "width": 50, "height": 20}}]}
+    matched = {"window_id": 7, "pid": 42, "title": "Editor", "focused": True,
+               "bounds": {"x": 710, "y": 407, "width": 500, "height": 400}}
+    result = _correct_gnome_wayland_data_geometry(raw, env, geometries=[matched])
+    assert result["window"]["bounds"] == matched["bounds"]
+    assert result["window"]["gnome_window_id"] == 7
+    assert result["window"]["active"] is True
+    assert result["elements"][0]["bounds"]["x"] == 720
+    assert result["elements"][0]["bounds"]["y"] == 427
+    with pytest.raises(GuiUnavailableError, match="unique"):
+        _correct_gnome_wayland_data_geometry(raw, env, geometries=[matched, {**matched, "window_id": 8}])
+    with pytest.raises(GuiUnavailableError, match="unique"):
+        _correct_gnome_wayland_data_geometry(raw, env, geometries=[{**matched, "title": "Other"}])
+    assert raw["window"]["bounds"]["x"] == 0

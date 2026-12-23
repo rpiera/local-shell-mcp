@@ -259,6 +259,7 @@ class PortalDesktop:
         self._remote = None
         self._screen = None
         self._session = None
+        self._granted_devices: int | None = None
         self._session_iface = None
         self._streams: list[dict[str, Any]] = []
         self._monitors: list[dict[str, Any]] = []
@@ -331,6 +332,7 @@ class PortalDesktop:
         self._eis_sender = None
         self._eis_unavailable = False
         self._session = None
+        self._granted_devices = None
         self._session_iface = None
         self._streams = []
 
@@ -344,6 +346,7 @@ class PortalDesktop:
         self._remote = None
         self._screen = None
         self._session = None
+        self._granted_devices = None
         self._session_iface = None
         self._streams = []
         if bus is not None:
@@ -482,8 +485,10 @@ class PortalDesktop:
                 if restore_token is not None and self._restore_token_rejected(exc):
                     raise _RestoreTokenRejected(str(exc)) from exc
                 raise
+            granted_devices = started.get("devices")
+            self._granted_devices = int(granted_devices) if granted_devices is not None else None
             new_restore_token = str(started.get("restore_token") or "")
-            if new_restore_token:
+            if new_restore_token and (self._granted_devices is None or self._granted_devices & 3 == 3):
                 with contextlib.suppress(Exception):
                     await to_thread(
                         _save_portal_restore_token,
@@ -539,10 +544,12 @@ class PortalDesktop:
             raise GuiUnavailableError("Wayland portal session closed during the current gesture")
         return self._remote
 
-    async def _bind_session(self, session: str | None) -> str:
+    async def _bind_session(self, session: str | None, *, device: int = 2) -> str:
         if session is None:
-            return await self.ensure_session()
+            session = await self.ensure_session()
         self._require_session(session)
+        if self._granted_devices is not None and not self._granted_devices & device:
+            raise GuiUnavailableError("Wayland portal input permission was not granted; enable keyboard and pointer control")
         return session
 
     def set_monitor_layout(self, monitors: list[dict[str, Any]]) -> None:
@@ -858,6 +865,11 @@ class PortalDesktop:
 
     async def _ensure_eis(self, session: str) -> EisSender | None:
         self._require_session(session)
+        # Mutter rejects the D-Bus NotifyKeyboard calls after an EIS
+        # connection. Use one input transport for GNOME's whole session.
+        desktop = self._env.get("XDG_CURRENT_DESKTOP", "").upper()
+        if "GNOME" in desktop:
+            return None
         if self._eis_sender is not None:
             return self._eis_sender
         if self._eis_unavailable or not EisSender.available():
@@ -1089,7 +1101,7 @@ class PortalDesktop:
         *,
         session: str | None = None,
     ) -> None:
-        session = await self._bind_session(session)
+        session = await self._bind_session(session, device=1)
         remote = self._require_session(session)
         await self._call_remote(
             remote.call_notify_keyboard_keysym,
@@ -1100,7 +1112,7 @@ class PortalDesktop:
         )
 
     async def type_text(self, text: str, *, session: str | None = None) -> None:
-        session = await self._bind_session(session)
+        session = await self._bind_session(session, device=1)
         normalized = text.replace("\r\n", "\n").replace("\r", "\n")
         for char in normalized:
             if char == "\n":
@@ -1121,7 +1133,7 @@ class PortalDesktop:
                         await self._key_event(symbol, False, session=session)
 
     async def key_chord(self, keys: Any, *, session: str | None = None) -> None:
-        session = await self._bind_session(session)
+        session = await self._bind_session(session, device=1)
         parts = _key_parts(keys)
         modifiers = []
         ordinary = []

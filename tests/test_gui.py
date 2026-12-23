@@ -4438,7 +4438,8 @@ async def test_portal_session_setup_resets_when_closed_observation_fails(monkeyp
 
 
 @pytest.mark.asyncio
-async def test_portal_remote_desktop_reuses_and_rotates_restore_token(monkeypatch):
+@pytest.mark.parametrize("devices", [0, 3])
+async def test_portal_remote_desktop_reuses_and_rotates_restore_token(monkeypatch, devices):
     import local_shell_mcp.gui.linux_portal as portal_module
 
     portal = PortalDesktop({})
@@ -4478,7 +4479,7 @@ async def test_portal_remote_desktop_reuses_and_rotates_restore_token(monkeypatc
         if kind in {"sources", "devices"}:
             return {}
         if kind == "start":
-            return {"streams": [], "restore_token": "rotated-token"}
+            return {"streams": [], "restore_token": "rotated-token", "devices": devices}
         raise AssertionError(kind)
 
     async def observe(_session):
@@ -4509,7 +4510,12 @@ async def test_portal_remote_desktop_reuses_and_rotates_restore_token(monkeypatc
     assert options["restore_token"].value == "previous-token"
     assert "persist_mode" not in source_options[0]
     assert "restore_token" not in source_options[0]
-    assert saved_tokens == ["rotated-token"]
+    if devices == 3:
+        assert saved_tokens == ["rotated-token"]
+    else:
+        assert saved_tokens == []
+        with pytest.raises(GuiUnavailableError, match="permission"):
+            await portal.type_text("a", session="/session/1")
 
 
 @pytest.mark.asyncio
@@ -5615,3 +5621,29 @@ def test_gui_invoke_requires_element_without_coordinates(payload):
         GuiAction.model_validate(payload)
     with pytest.raises(ValueError, match="invoke"):
         GuiManager._validate_action_batch([payload])
+
+
+@pytest.mark.asyncio
+async def test_gnome_portal_does_not_mix_eis_pointer_and_dbus_keyboard(monkeypatch):
+    import local_shell_mcp.gui.linux_portal as portal_module
+
+    portal = PortalDesktop({"XDG_CURRENT_DESKTOP": "ubuntu:GNOME"})
+    portal._session = "session"
+    calls = []
+
+    class Remote:
+        async def call_connect_to_eis(self, *_args):
+            pytest.fail("GNOME must not switch to EIS while keyboard uses D-Bus")
+
+        async def call_notify_pointer_motion_absolute(self, *_args):
+            calls.append("pointer")
+
+        async def call_notify_keyboard_keysym(self, *_args):
+            calls.append("keyboard")
+
+    portal._remote = Remote()
+    portal._streams = [{"node_id": 7, "properties": {"position": [0, 0], "size": [100, 100]}}]
+    monkeypatch.setattr(portal_module.EisSender, "available", lambda: True)
+    await portal.move(10, 20, session="session")
+    await portal.type_text("a", session="session")
+    assert calls == ["pointer", "keyboard", "keyboard"]
