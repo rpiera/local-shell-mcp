@@ -4,6 +4,7 @@ import asyncio
 import base64
 import hashlib
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -954,3 +955,27 @@ def test_worker_identity_incomplete(tmp_path, monkeypatch):
         encoding="utf-8",
     )
     assert remote._read_worker_identity("https://control.test") is None
+
+
+def test_worker_curl_keeps_authorization_out_of_process_arguments(monkeypatch):
+    header_paths = []
+    secret = "sample-test-bearer-not-a-real-credential"
+    monkeypatch.setattr(remote.shutil, "which", lambda name: "/usr/bin/curl")
+
+    def run(command, **kwargs):
+        assert not any(secret in arg for arg in command)
+        header_arg = command[command.index("--header") + 1]
+        assert header_arg.startswith("@")
+        path = Path(header_arg[1:])
+        header_paths.append(path)
+        assert f"Authorization: Bearer {secret}" in path.read_text()
+        if os.name == "posix":
+            assert path.parent.stat().st_mode & 0o077 == 0
+        assert kwargs["input"] == b"{}"
+        return subprocess.CompletedProcess(command, 0, stdout=b'{"ok":true}\nLOCAL_SHELL_MCP_HTTP_STATUS:200', stderr=b"")
+
+    monkeypatch.setattr(remote.subprocess, "run", run)
+    assert remote._worker_post_json_with_curl(
+        "https://example.test", b"{}", {"Authorization": f"Bearer {secret}"}
+    ) == {"ok": True}
+    assert header_paths and all(not path.exists() for path in header_paths)

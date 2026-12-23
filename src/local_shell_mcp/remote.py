@@ -16,6 +16,7 @@ import shutil
 import socket
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import urllib.error
@@ -3885,33 +3886,42 @@ def _worker_post_json_with_curl(
             f"{status_marker}%{{http_code}}",
         ]
     )
-    for name, value in headers.items():
-        command.extend(["-H", f"{name}: {value}"])
-    command.append(url)
+    # Header values (in particular the worker bearer) must never be present
+    # in the subprocess argument list. Keep the header file in a private,
+    # automatically removed directory; stdin remains available for the body.
+    with tempfile.TemporaryDirectory(prefix="lsm-curl-") as directory:
+        if headers:
+            header_path = Path(directory) / "headers"
+            header_path.write_text(
+                "".join(f"{name}: {value}\n" for name, value in headers.items()),
+                encoding="utf-8",
+            )
+            command.extend(["--header", f"@{header_path}"])
+        command.append(url)
 
-    cancellation = getattr(_worker_request_context, "cancellation", None)
-    if cancellation is None:
-        completed = subprocess.run(  # noqa: S603
-            command,
-            input=body,
-            capture_output=True,
-            check=False,
-            creationflags=_worker_subprocess_creationflags(),
-        )
-    else:
-        process = subprocess.Popen(  # noqa: S603
-            command,
-            stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            creationflags=_worker_subprocess_creationflags(),
-        )
-        cancellation.attach(process)
-        try:
-            stdout, stderr = process.communicate(input=body)
-        finally:
-            cancellation.detach(process)
-        completed = subprocess.CompletedProcess(command, process.returncode, stdout, stderr)
+        cancellation = getattr(_worker_request_context, "cancellation", None)
+        if cancellation is None:
+            completed = subprocess.run(  # noqa: S603
+                command,
+                input=body,
+                capture_output=True,
+                check=False,
+                creationflags=_worker_subprocess_creationflags(),
+            )
+        else:
+            process = subprocess.Popen(  # noqa: S603
+                command,
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                creationflags=_worker_subprocess_creationflags(),
+            )
+            cancellation.attach(process)
+            try:
+                stdout, stderr = process.communicate(input=body)
+            finally:
+                cancellation.detach(process)
+            completed = subprocess.CompletedProcess(command, process.returncode, stdout, stderr)
     stdout = completed.stdout.decode("utf-8", errors="replace")
     stderr = completed.stderr.decode("utf-8", errors="replace").strip()
     response_body, marker, status_text = stdout.rpartition(status_marker)
