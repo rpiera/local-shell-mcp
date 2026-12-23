@@ -38,7 +38,6 @@ from starlette.websockets import WebSocket, WebSocketDisconnect
 
 from .audit import get_audit_entry, query_audit, suppress_audit
 from .auth import Principal, principal_scopes, require_scopes, verify_request
-from .terminal_public import is_terminal_public_host
 from .fs_ops import (
     FileConflictError,
     delete_path,
@@ -74,6 +73,7 @@ from .shell_ops import (
     start_shell,
     tmux,
 )
+from .terminal_public import is_terminal_public_host
 from .tmux_helper import resolve_tmux, tmux_socket_name
 from .transfer_ops import (
     transfer_abort_write,

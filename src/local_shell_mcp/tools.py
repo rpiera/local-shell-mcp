@@ -22,7 +22,6 @@ from pydantic.json_schema import SkipJsonSchema
 
 from . import __version__
 from .audit import audit, audit_call_context, audit_result_ok
-from .terminal_public import terminal_public_origin
 from .auth import current_principal, principal_scopes, require_current_scopes
 from .browser_sessions import get_browser_session_manager
 from .command_preflight import CommandPreflightDecision, preflight_command
@@ -137,6 +136,7 @@ from .skill_ops import (
     read_skill,
 )
 from .state_store import get_state_store
+from .terminal_public import terminal_public_origin
 from .tmux_helper import persistent_shell_backend_info
 from .transfer_ops import (
     normalize_http_chunk_size,

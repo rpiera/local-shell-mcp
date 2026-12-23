@@ -1819,6 +1819,7 @@ async def test_native_shell_websocket_forwards_stream_input_and_resize(tmp_path,
             self.closed = True
 
     class Socket:
+        url = SimpleNamespace(hostname="testserver")
         headers = {"sec-websocket-protocol": "lsm-ui"}
         query_params = {"machine": "worker", "session_id": "demo", "cols": "90", "rows": "30"}
 
@@ -1897,6 +1898,7 @@ async def test_native_shell_websocket_exposes_opt_in_tmux_scrollback(tmp_path, m
             return None
 
     class Socket:
+        url = SimpleNamespace(hostname="testserver")
         headers = {"sec-websocket-protocol": "lsm-ui"}
         query_params = {
             "machine": "local",
@@ -2022,6 +2024,7 @@ async def test_native_shell_websocket_acks_failed_scrollback_request(tmp_path, m
             return None
 
     class Socket:
+        url = SimpleNamespace(hostname="testserver")
         headers = {"sec-websocket-protocol": "lsm-ui"}
         query_params = {"machine": "local", "session_id": "demo", "scrollback": "1"}
 
@@ -2113,6 +2116,7 @@ async def test_native_shell_websocket_sends_trailing_scrollback_refresh(tmp_path
             return None
 
     class Socket:
+        url = SimpleNamespace(hostname="testserver")
         headers = {"sec-websocket-protocol": "lsm-ui"}
         query_params = {"machine": "local", "session_id": "demo", "scrollback": "1"}
 
@@ -2184,6 +2188,7 @@ async def test_native_shell_websocket_preserves_preexisting_tmux_copy_mode(tmp_p
             return None
 
     class Socket:
+        url = SimpleNamespace(hostname="testserver")
         headers = {"sec-websocket-protocol": "lsm-ui"}
         query_params = {"machine": "local", "session_id": "demo", "scrollback": "1"}
 
@@ -2275,6 +2280,7 @@ async def test_native_shell_websocket_cleans_up_tmux_mouse_copy_mode(tmp_path, m
             return None
 
     class Socket:
+        url = SimpleNamespace(hostname="testserver")
         headers = {"sec-websocket-protocol": "lsm-ui"}
         query_params = {"machine": "local", "session_id": "demo", "scrollback": "1"}
 
@@ -2358,6 +2364,7 @@ async def test_native_shell_websocket_rejects_invalid_scrollback_request(tmp_pat
             return None
 
     class Socket:
+        url = SimpleNamespace(hostname="testserver")
         headers = {"sec-websocket-protocol": "lsm-ui"}
         query_params = {"machine": "local", "session_id": "demo", "scrollback": "1"}
 
@@ -2411,6 +2418,7 @@ async def test_native_shell_websocket_rejects_unauthorized_full_and_invalid_requ
     _configure(tmp_path, monkeypatch)
 
     class Socket:
+        url = SimpleNamespace(hostname="testserver")
         headers = {}
 
         def __init__(self, query=None):
@@ -2488,6 +2496,7 @@ async def test_native_shell_websocket_rejects_rotated_live_token(tmp_path, monke
             self.closed = True
 
     class Socket:
+        url = SimpleNamespace(hostname="testserver")
         headers = {"sec-websocket-protocol": f"lsm-ui, bearer.{encoded}"}
         query_params = {"machine": "local", "session_id": "demo"}
 
@@ -2595,6 +2604,7 @@ async def test_shell_websocket_retains_live_identity_when_token_rotates_during_a
             self.closed = True
 
     class Socket:
+        url = SimpleNamespace(hostname="testserver")
         headers = {"sec-websocket-protocol": f"lsm-ui, bearer.{encoded}"}
         query_params = {"machine": "local", "session_id": "demo"}
 

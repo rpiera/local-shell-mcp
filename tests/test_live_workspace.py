@@ -1913,6 +1913,7 @@ async def test_public_terminal_origin_does_not_change_workspace(tmp_path, monkey
 
 def test_public_terminal_requires_live_token_and_selected_worker(tmp_path, monkeypatch):
     from starlette.exceptions import HTTPException
+
     from local_shell_mcp.human_ui import _require_public_terminal_channel
 
     _configure(tmp_path, monkeypatch)
