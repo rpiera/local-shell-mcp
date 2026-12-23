@@ -38,6 +38,7 @@ from starlette.websockets import WebSocket, WebSocketDisconnect
 
 from .audit import get_audit_entry, query_audit, suppress_audit
 from .auth import Principal, principal_scopes, require_scopes, verify_request
+from .terminal_public import is_terminal_public_host
 from .fs_ops import (
     FileConflictError,
     delete_path,
@@ -353,6 +354,19 @@ def _logical_session_subject(request: Request, *, create: bool = False) -> str |
     if settings.auth_mode == "oauth":
         return "local-user"
     return "local-mcp-client"
+
+
+def _require_public_terminal_channel(request: Request, machine: str) -> None:
+    if not is_terminal_public_host(request.url.hostname):
+        return
+    principal = _request_principal(request)
+    header = request.headers.get("authorization", "")
+    token = header[7:] if header.lower().startswith("bearer ") else None
+    channel = get_live_channel_manager().authenticate(token)
+    if principal.claims.get("auth") != "live-channel" or channel is None:
+        raise HTTPException(401, "Live terminal bearer required")
+    if machine == "local" or channel.machine != machine:
+        raise HTTPException(403, "Terminal bearer is restricted to its selected worker")
 
 
 def _require_ui_scopes(
@@ -1702,6 +1716,7 @@ async def api_job_action(request: Request) -> Response:
 async def api_terminals(request: Request) -> Response:
     machine = request.query_params.get("machine", "local")
     try:
+        _require_public_terminal_channel(request, machine)
         _require_ui_scopes(request, "shell:read", machine=machine)
         result = await _machine_dispatch(machine, list_shells, "shell_list", {})
         return _json_ok({"machine": machine, **(result or {"sessions": []})})
@@ -1739,6 +1754,7 @@ async def api_terminal_action(request: Request) -> Response:
     try:
         body = await request.json()
         machine = str(body.get("machine") or "local")
+        _require_public_terminal_channel(request, machine)
         _require_ui_scopes(request, "shell:read", "shell:execute", machine=machine)
         live_id = None if action == "resize" else _require_live_human_mutation(request)
         if action == "start":
@@ -3136,6 +3152,12 @@ async def ui_terminal_websocket(websocket: WebSocket) -> None:
 
 async def ui_shell_websocket(websocket: WebSocket) -> None:
     initial_live_credentials = _live_websocket_credentials(websocket)
+    if is_terminal_public_host(websocket.url.hostname):
+        channel = get_live_channel_manager().authenticate(_websocket_token(websocket))
+        selected_machine = str(websocket.query_params.get("machine") or "local")
+        if channel is None or selected_machine == "local" or channel.machine != selected_machine:
+            await websocket.close(code=4403, reason="Live terminal bearer or selected worker required")
+            return
     if not _authorize_websocket(websocket):
         await websocket.close(code=4401, reason="OAuth authentication required")
         return

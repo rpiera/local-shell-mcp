@@ -13,6 +13,6 @@ test("preserves protected MCP result envelope from OpenAI globals", () => {
 })
 
 test("reconnect never guesses local when the app has not received a machine", () => {
-  expect(inlineTerminalReconnectArguments({})).toEqual({})
-  expect(inlineTerminalReconnectArguments({session_id:"s",machine:"worker",cwd:"."})).toEqual({session_id:"s",machine:"worker",cwd:"."})
+  expect(inlineTerminalReconnectArguments({})).toEqual({surface:"terminal"})
+  expect(inlineTerminalReconnectArguments({session_id:"s",machine:"worker",cwd:"."})).toEqual({surface:"terminal",session_id:"s",machine:"worker",cwd:"."})
 })

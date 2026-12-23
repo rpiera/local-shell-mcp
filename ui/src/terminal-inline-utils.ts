@@ -13,7 +13,7 @@ export function inlineTerminalResultFromGlobals(globals: unknown): JsonRecord | 
 }
 
 export function inlineTerminalReconnectArguments(hint: JsonRecord): JsonRecord {
-  const args: JsonRecord = {}
+  const args: JsonRecord = {surface: "terminal"}
   for (const key of ["machine", "cwd", "live_id", "session_id"]) {
     if (typeof hint[key] === "string" && hint[key]) args[key] = hint[key]
   }

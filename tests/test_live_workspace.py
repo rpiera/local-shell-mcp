@@ -1887,3 +1887,50 @@ async def test_inline_terminal_uses_scoped_live_channel(tmp_path, monkeypatch):
     assert channel is not None
     assert channel.machine == "local"
     assert token not in (tmp_path / "audit.jsonl").read_text()
+
+
+@pytest.mark.asyncio
+async def test_public_terminal_origin_does_not_change_workspace(tmp_path, monkeypatch):
+    _configure(tmp_path, monkeypatch, auth="none")
+    monkeypatch.setenv("LOCAL_SHELL_MCP_TERMINAL_PUBLIC_BASE_URL", "https://terminal.example.test")
+    mcp = build_mcp()
+    tools = {tool.name: tool for tool in await mcp.list_tools()}
+    resources = {str(resource.uri): resource for resource in await mcp.list_resources()}
+    live_ids = {}
+    for name, origin in [("terminal_open", "terminal"), ("workspace_open", "lsm")]:
+        resource = resources[tools[name].meta["ui"]["resourceUri"]]
+        assert resource.meta["ui"]["csp"]["connectDomains"] == [
+            f"https://{origin}.example.test", f"wss://{origin}.example.test"
+        ]
+        result = await mcp.call_tool(name, {"session_id": None, "machine": "local"})
+        assert result.structuredContent["api_base"] == f"https://{origin}.example.test"
+        live_ids[name] = result.structuredContent["live_id"]
+    result = await mcp.call_tool("live_workspace_reconnect", {"surface": "terminal", "machine": "local", "live_id": live_ids["terminal_open"]})
+    assert result.structuredContent["api_base"] == "https://terminal.example.test"
+    result = await mcp.call_tool("live_workspace_reconnect", {"machine": "local", "live_id": live_ids["workspace_open"]})
+    assert result.structuredContent["api_base"] == "https://lsm.example.test"
+
+
+def test_public_terminal_requires_live_token_and_selected_worker(tmp_path, monkeypatch):
+    from starlette.exceptions import HTTPException
+    from local_shell_mcp.human_ui import _require_public_terminal_channel
+
+    _configure(tmp_path, monkeypatch)
+    monkeypatch.setenv("LOCAL_SHELL_MCP_TERMINAL_PUBLIC_BASE_URL", "https://terminal.example.test")
+    manager = live_channel_module.get_live_channel_manager()
+    channel, token = manager.open(subject="test", scopes=tuple(ALL_OAUTH_SCOPES), machine="worker", cwd=".")
+    def request(host, auth, bearer):
+        r = Request({"type": "http", "method": "GET", "scheme": "https", "path": "/api/ui/terminals",
+                     "headers": [(b"host", host.encode()), (b"authorization", f"Bearer {bearer}".encode())]})
+        r.state.principal = Principal(email=None, subject="test", claims={"auth": auth})
+        return r
+    _require_public_terminal_channel(request("terminal.example.test", "live-channel", token), "worker")
+    for machine in ("local", "wrong"):
+        with pytest.raises(HTTPException) as exc:
+            _require_public_terminal_channel(request("terminal.example.test", "live-channel", token), machine)
+        assert exc.value.status_code == 403
+    for auth, bearer in (("oauth", token), ("live-channel", "invalid")):
+        with pytest.raises(HTTPException) as exc:
+            _require_public_terminal_channel(request("terminal.example.test", auth, bearer), "worker")
+        assert exc.value.status_code == 401
+    _require_public_terminal_channel(request("lsm.example.test", "oauth", "other"), "local")

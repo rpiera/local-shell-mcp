@@ -22,6 +22,7 @@ from pydantic.json_schema import SkipJsonSchema
 
 from . import __version__
 from .audit import audit, audit_call_context, audit_result_ok
+from .terminal_public import terminal_public_origin
 from .auth import current_principal, principal_scopes, require_current_scopes
 from .browser_sessions import get_browser_session_manager
 from .command_preflight import CommandPreflightDecision, preflight_command
@@ -483,8 +484,12 @@ def _live_workspace_api_base() -> str:
     return f"http://{host}:{settings.port}"
 
 
-def _live_workspace_resource_meta() -> dict[str, Any]:
-    parsed = urlparse(_live_workspace_api_base())
+def _terminal_inline_api_base() -> str:
+    return terminal_public_origin() or _live_workspace_api_base()
+
+
+def _live_workspace_resource_meta(api_base: str | None = None) -> dict[str, Any]:
+    parsed = urlparse(api_base or _live_workspace_api_base())
     origin = f"{parsed.scheme}://{parsed.netloc}" if parsed.scheme and parsed.netloc else ""
     websocket_origin = ""
     if origin:
@@ -516,7 +521,7 @@ def _terminal_inline_html() -> str:
 
 
 def _terminal_inline_resource_meta() -> dict[str, Any]:
-    meta = _live_workspace_resource_meta()
+    meta = _live_workspace_resource_meta(_terminal_inline_api_base())
     meta["ui"]["prefersBorder"] = True
     meta["openai/widgetPrefersBorder"] = True
     meta["openai/ui"] = {
@@ -4645,6 +4650,7 @@ def _register_live_workspace_tools(
         live_id: str | None,
         session_id: str | None = None,
         app_reattach: bool = False,
+        api_base: str | None = None,
     ) -> LiveChannelResult:
         principal = current_principal()
         subject = _current_principal_subject()
@@ -4688,7 +4694,7 @@ def _register_live_workspace_tools(
         result = LiveChannelResult(
             live_id=channel.live_id,
             session_id=channel.logical_session_id,
-            api_base=_live_workspace_api_base(),
+            api_base=api_base or _live_workspace_api_base(),
             ui_path=settings.ui_path,
             machine=channel.machine,
             cwd=channel.cwd,
@@ -4763,6 +4769,7 @@ def _register_live_workspace_tools(
         return await build_live_channel_result(
             machine=machine, cwd=cwd, live_id=None,
             session_id=session_id, app_reattach=False,
+            api_base=_terminal_inline_api_base(),
         )
 
     @mcp.tool(
@@ -4801,6 +4808,7 @@ def _register_live_workspace_tools(
         cwd: str = ".",
         live_id: str | None = None,
         session_id: str | None = None,
+        surface: Literal["workspace", "terminal"] = "workspace",
     ) -> LiveChannelResult:
         """Internal app-only Live Workspace credential attachment endpoint."""
         return await build_live_channel_result(
@@ -4809,6 +4817,7 @@ def _register_live_workspace_tools(
             live_id=live_id,
             session_id=session_id,
             app_reattach=True,
+            api_base=_terminal_inline_api_base() if surface == "terminal" else None,
         )
 
 
