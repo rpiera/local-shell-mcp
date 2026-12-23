@@ -20,9 +20,12 @@ def test_source_version(tmp_path):
     package.mkdir(parents=True)
     init = package / "__init__.py"
     init.write_text('__version__ = "1.2.3"\n')
+    (tmp_path / "package.json").write_text('{\n  "version": "1.2.3"\n}\n')
+    (tmp_path / "dsh").mkdir()
+    (tmp_path / "dsh/index.js").write_text("const client = { version: '1.2.3' },\n")
     assert source_version(tmp_path) == "1.2.3"
     init.write_text('__version__ = "1.2.4"\n')
-    with pytest.raises(ValueError, match="versions differ"):
+    with pytest.raises(ValueError, match="version differs"):
         source_version(tmp_path)
 
 
@@ -98,3 +101,55 @@ def test_pin_tag_fails_on_push_error():
         "subprocess.run", side_effect=subprocess.CalledProcessError(1, "git push")
     ), pytest.raises(subprocess.CalledProcessError):
         pin_tag("v1.2.3", "abc")
+
+
+ROOT = Path(__file__).resolve().parents[1]
+VERSION = helper
+
+
+@pytest.fixture
+def version_tree(tmp_path):
+    files = {
+        "pyproject.toml": '[project]\nversion = "6.1.6+imremote.1"\n',
+        "src/local_shell_mcp/__init__.py": '__version__ = "6.1.6"\n',
+        "package.json": '{\n  "version": "6.1.6",\n  "name": "local-shell-mcp-dsh"\n}\n',
+        "dsh/index.js": "const client = new Client(\n      { name: 'dsh', version: '6.1.6' },\n    )\n",
+    }
+    for relative, content in files.items():
+        path = tmp_path / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(content, encoding="utf-8")
+    return tmp_path
+
+
+def test_release_versions_in_checkout():
+    assert VERSION["source_version"](ROOT) == VERSION["canonical_version"](ROOT)
+
+
+def test_drift_is_rejected_and_sync_is_idempotent(version_tree):
+    with pytest.raises(ValueError, match="version differs"):
+        VERSION["source_version"](version_tree)
+    assert VERSION["sync_source_versions"](version_tree) == "6.1.6+imremote.1"
+    before = {p: p.read_bytes() for p in version_tree.rglob("*") if p.is_file()}
+    assert VERSION["source_version"](version_tree) == "6.1.6+imremote.1"
+    VERSION["sync_source_versions"](version_tree)
+    assert {p: p.read_bytes() for p in before} == before
+    for relative in ("src/local_shell_mcp/__init__.py", "package.json", "dsh/index.js"):
+        assert "6.1.6+imremote.1" in (version_tree / relative).read_text()
+
+
+def test_sync_refuses_missing_or_ambiguous_declaration_before_writing(version_tree):
+    path = version_tree / "dsh/index.js"
+    path.write_text("const version = 'unknown'\n")
+    with pytest.raises(ValueError, match="exactly one version"):
+        VERSION["sync_source_versions"](version_tree)
+    assert '6.1.6+imremote.1' not in (version_tree / "src/local_shell_mcp/__init__.py").read_text()
+
+
+@pytest.mark.parametrize(("version", "tag"), [
+    ("6.1.6", "6.1.6"),
+    ("6.1.6+imremote.1", "6.1.6-imremote.1"),
+    ("6.1.7+imremote.2", "6.1.7-imremote.2"),
+])
+def test_docker_tag_normalization(version, tag):
+    assert VERSION["docker_tag"](version) == tag

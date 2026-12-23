@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import re
 import subprocess
@@ -37,16 +38,62 @@ def require_unpublished(tag: str) -> None:
     )
 
 
-def source_version(root: Path) -> str:
+def canonical_version(root: Path) -> str:
+    """pyproject.toml is the source of truth for the Python/DSH release."""
     with (root / "pyproject.toml").open("rb") as source:
         version = tomllib.load(source)["project"]["version"]
     if not re.fullmatch(r"[0-9]+[.][0-9]+[.][0-9]+([-+][0-9A-Za-z.-]+)?", version):
         raise ValueError(f"Invalid release version: {version!r}")
-    init_namespace: dict = {}
-    exec((root / "src/local_shell_mcp/__init__.py").read_text(encoding="utf-8"), init_namespace)
-    if init_namespace["__version__"] != version:
-        raise ValueError("pyproject.toml and src/local_shell_mcp/__init__.py versions differ")
     return version
+
+
+def version_files(root: Path, version: str) -> dict[Path, str]:
+    """Return synchronized source text without unrelated formatting changes."""
+    patterns = {
+        "src/local_shell_mcp/__init__.py": r'(?m)^(__version__ = ")[^"\n]+(")$',
+        "package.json": r'(?m)^(  "version": ")[^"\n]+(",?)$',
+        "dsh/index.js": r"(version: ')[^'\n]+(' },)",
+    }
+    result = {}
+    for relative, pattern in patterns.items():
+        path = root / relative
+        original = path.read_text(encoding="utf-8")
+        generated, count = re.subn(
+            pattern, lambda match: match.group(1) + version + match.group(2), original
+        )
+        if count != 1:
+            raise ValueError(f"Expected exactly one version declaration in {relative}; got {count}")
+        if relative == "package.json" and json.loads(generated)["version"] != version:
+            raise ValueError("package.json version declaration is not the package version")
+        result[path] = generated
+    return result
+
+
+def sync_source_versions(root: Path) -> str:
+    version = canonical_version(root)
+    for path, expected in version_files(root, version).items():
+        if path.read_text(encoding="utf-8") != expected:
+            path.write_text(expected, encoding="utf-8")
+    return source_version(root)
+
+
+def source_version(root: Path) -> str:
+    version = canonical_version(root)
+    for path, expected in version_files(root, version).items():
+        if path.read_text(encoding="utf-8") != expected:
+            raise ValueError(
+                f"{path.relative_to(root)} version differs from pyproject.toml; "
+                "run python scripts/check-release-version.py --sync-source"
+            )
+    return version
+
+
+def docker_tag(version: str) -> str:
+    """Docker tag syntax does not allow the Python/SemVer local separator +."""
+    tag = version.replace("+", "-")
+    if not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}", tag):
+        raise ValueError(f"Invalid Docker release tag: {tag!r}")
+    return tag
 
 
 def verify_tag(tag: str, sha: str) -> bool:
@@ -81,9 +128,23 @@ def require_pinned_tag(tag: str, sha: str) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--verify-pinned-tag", action="store_true")
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--verify-pinned-tag", action="store_true")
+    modes.add_argument("--check-source", action="store_true", help="Check all version declarations locally")
+    modes.add_argument("--sync-source", action="store_true", help="Sync generated declarations from pyproject.toml")
+    modes.add_argument("--docker-tag", action="store_true", help="Print Docker-safe release tag locally")
     args = parser.parse_args()
-    version = source_version(Path(__file__).resolve().parents[1])
+    root = Path(__file__).resolve().parents[1]
+    if args.sync_source:
+        print(sync_source_versions(root))
+        return
+    version = source_version(root)
+    if args.check_source:
+        print(version)
+        return
+    if args.docker_tag:
+        print(docker_tag(version))
+        return
     tag = f"v{version}"
     sha = os.environ["GITHUB_SHA"]
     if args.verify_pinned_tag:
@@ -95,7 +156,7 @@ def main() -> None:
     verify_tag(version, sha)
     pin_tag(tag, sha)
     with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
-        output.write(f"version={version}\ntag={tag}\n")
+        output.write(f"version={version}\ntag={tag}\ndocker_tag={docker_tag(version)}\n")
     print(f"Releasing {tag} from {os.environ['GITHUB_SHA']}")
 
 

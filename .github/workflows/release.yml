@@ -70,14 +70,14 @@ jobs:
       - name: Prepare Docker release tags
         id: docker-tags
         env:
-          RELEASE_TAG: ${{ steps.version.outputs.tag }}
+          DOCKER_RELEASE_TAG: ${{ steps.version.outputs.docker_tag }}
           PRERELEASE: ${{ github.event.inputs.prerelease }}
         run: |
           python - <<'PY' >> "$GITHUB_OUTPUT"
           import json
           import os
 
-          release_tag = os.environ["RELEASE_TAG"]
+          release_tag = "v" + os.environ["DOCKER_RELEASE_TAG"]
           prerelease = os.environ["PRERELEASE"] == "true"
 
           def tags_for(image_name: str) -> list[str]:
