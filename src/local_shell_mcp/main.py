@@ -263,7 +263,10 @@ def _with_oauth_routes(inner_app):  # noqa: ANN001
                 plugin_refresh_task = asyncio.create_task(
                     serve_plugin_account_refresh(generation_store.database), name="provider-credential-refresh")
             try:
-                yield
+                from .roster_socket import roster_socket
+
+                async with roster_socket(os.getenv("LOCAL_SHELL_MCP_ROSTER_SOCKET") if current.remote_enabled else None):
+                    yield
             finally:
                 refresh_tasks = [
                     t
