@@ -87,9 +87,9 @@ def test_public_websocket_only_shell(monkeypatch):
 def test_inline_terminal_has_bundled_license_notices():
     repo = Path(__file__).resolve().parents[1]
     static = repo / "src/local_shell_mcp/ui_static"
-    notices = (repo / "ui/static/terminal-third-party-notices.txt").read_text()
-    assert (static / "terminal-third-party-notices.txt").read_text() == notices
-    html = (static / "terminal-inline.html").read_text()
+    notices = (repo / "ui/static/terminal-third-party-notices.txt").read_text(encoding="utf-8")
+    assert (static / "terminal-third-party-notices.txt").read_text(encoding="utf-8") == notices
+    html = (static / "terminal-inline.html").read_text(encoding="utf-8")
     assert '<script type="text/plain" id="terminal-third-party-notices">' in html
     assert notices.replace("</script", "<\\/script") in html
     for name in ("@modelcontextprotocol/ext-apps", "@modelcontextprotocol/sdk",
