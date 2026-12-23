@@ -1,3 +1,3 @@
 """local-shell-mcp."""
 
-__version__ = "6.1.6+imremote.1"
+__version__ = "6.1.6+imremote.2"

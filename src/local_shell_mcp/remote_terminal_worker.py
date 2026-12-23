@@ -6,6 +6,7 @@ import asyncio
 import contextlib
 import json
 import os
+import re
 import select
 import signal
 import struct
@@ -146,6 +147,41 @@ def _bridge_url(server: str, ticket: str) -> str:
     )
 
 
+# xterm sends DA1/DA2 replies automatically in their own input events. Tmux
+# accepts them during attachment negotiation, but after its query timeout the
+# same replies can be interpreted as shell keystrokes. Do not discard other
+# control sequences or change DA handling after the first real user input.
+_STARTUP_DA_REPLY = re.compile(rb"\x1b\[([?>])[0-9;]+c")
+_STARTUP_DA_BUDGET_S = 2.0
+
+
+class _StartupDeviceReports:
+    def __init__(self) -> None:
+        self.started = time.monotonic()
+        self.user_input = False
+        self.seen: set[bytes] = set()
+
+    def filter(self, data: bytes) -> bytes:
+        if self.user_input or not data:
+            return data
+        offset = 0
+        parts: list[bytes] = []
+        while match := _STARTUP_DA_REPLY.match(data, offset):
+            kind = match.group(1)
+            # A subsequent response of the same kind may belong to a real
+            # application query. Only the initial report can be stale.
+            if kind in self.seen or time.monotonic() - self.started <= _STARTUP_DA_BUDGET_S:
+                parts.append(match.group())
+            self.seen.add(kind)
+            offset = match.end()
+        if offset < len(data):
+            # Preserve ordinary keystrokes, pastes and application control
+            # traffic byte-for-byte, even if a report was prefixed to them.
+            self.user_input = True
+            parts.append(data[offset:])
+        return b"".join(parts)
+
+
 async def _run_attachment(
     session_id: str,
     cols: int,
@@ -158,8 +194,11 @@ async def _run_attachment(
     try:
         from .remote_terminal_ws_client import TerminalWebSocket
 
-        attachment = _TmuxPtyAttachment(session_id, cols, rows)
         async with TerminalWebSocket(url, token) as websocket:
+            # Do not start tmux's finite negotiation window while the reverse
+            # websocket is still connecting.
+            attachment = _TmuxPtyAttachment(session_id, cols, rows)
+            startup_reports = _StartupDeviceReports()
             if not ready.done():
                 ready.set_result(None)
 
@@ -170,7 +209,9 @@ async def _run_attachment(
             async def download() -> None:
                 async for message in websocket:
                     if isinstance(message, bytes):
-                        await attachment.write(message)
+                        payload = startup_reports.filter(message)
+                        if payload:
+                            await attachment.write(payload)
                     else:
                         with contextlib.suppress(ValueError, TypeError):
                             payload = json.loads(message)

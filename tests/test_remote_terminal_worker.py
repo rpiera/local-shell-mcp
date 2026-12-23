@@ -265,6 +265,16 @@ async def test_worker_rejects_unavailable_tmux_and_failing_attachment(monkeypatc
     def cannot_attach(*_args):
         raise OSError("tmux attach failed")
 
+    class ConnectedSocket:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args):
+            pass
+
+    from local_shell_mcp import remote_terminal_ws_client
+
+    monkeypatch.setattr(remote_terminal_ws_client, "TerminalWebSocket", lambda *_args: ConnectedSocket())
     monkeypatch.setattr(worker, "list_shells", list_sessions)
     monkeypatch.setattr(worker, "_TmuxPtyAttachment", cannot_attach)
     with pytest.raises(OSError, match="tmux attach failed"):
@@ -376,3 +386,36 @@ async def test_tmux_pty_write_aborts_on_timeout_and_closed_flag(monkeypatch):
     monkeypatch.setattr(rtw.select, "select", lambda r, w, x, t: ([], [], []))
     with pytest.raises(TimeoutError, match="PTY write timed out"):
         await att.write(b"hello", timeout_s=0.15)
+
+
+
+def test_startup_device_reports_preserve_timely_handshake(monkeypatch):
+    clock = [10.0]
+    monkeypatch.setattr(worker.time, "monotonic", lambda: clock[0])
+    guard = worker._StartupDeviceReports()
+    clock[0] += 0.1
+    replies = b"\x1b[?1;2c\x1b[>0;276;0c"
+    assert guard.filter(replies) == replies
+
+
+def test_late_initial_device_reports_do_not_reach_shell(monkeypatch):
+    clock = [10.0]
+    monkeypatch.setattr(worker.time, "monotonic", lambda: clock[0])
+    guard = worker._StartupDeviceReports()
+    clock[0] += 6
+    assert guard.filter(b"\x1b[?1;2c") == b""
+    assert guard.filter(b"\x1b[>0;276;0cprintf 'OK'\r") == b"printf 'OK'\r"
+    # Real applications and keys still get responses after user input.
+    assert guard.filter(b"\x1b[?1;2c\x1b[6;1R\x03") == b"\x1b[?1;2c\x1b[6;1R\x03"
+
+
+def test_initial_report_filter_never_strips_subsequent_reports(monkeypatch):
+    clock = [10.0]
+    monkeypatch.setattr(worker.time, "monotonic", lambda: clock[0])
+    guard = worker._StartupDeviceReports()
+    clock[0] += 6
+    assert guard.filter(b"\x1b[?1;2c") == b""
+    # A second response can belong to a subsequent application query.
+    assert guard.filter(b"\x1b[?1;2c") == b"\x1b[?1;2c"
+    assert guard.filter(b"vim\r") == b"vim\r"
+    assert guard.filter(b"\x1b[>0;276;0c") == b"\x1b[>0;276;0c"
