@@ -47,6 +47,14 @@ if (!liveResult.success) {
   for (const log of liveResult.logs) console.error(log)
   process.exit(1)
 }
+const inlineTerminalResult = await Bun.build({
+  entrypoints: [resolve(root, "src/terminal-inline.ts"), resolve(root, "src/terminal-inline.css")],
+  ...browserBuild,
+})
+if (!inlineTerminalResult.success) {
+  for (const log of inlineTerminalResult.logs) console.error(log)
+  process.exit(1)
+}
 for (const asset of ["logo.svg", "favicon.svg", "third-party-notices.txt"]) {
   await Bun.write(resolve(staticDir, asset), Bun.file(resolve(root, "static", asset)))
 }
@@ -64,4 +72,10 @@ await Bun.write(liveHtmlPath, liveHtml)
 await Bun.write(liveAliasesPath, `${JSON.stringify(liveAliases, null, 2)}\n`)
 await rm(liveScriptPath, { force: true })
 await rm(liveStylePath, { force: true })
-console.log("Built Live Workspace assets")
+const terminalJs = (await Bun.file(resolve(staticDir, "terminal-inline.js")).text()).replaceAll("</script", "<\\/script")
+const terminalCss = (await Bun.file(resolve(staticDir, "terminal-inline.css")).text()).replaceAll("</style", "<\\/style")
+const terminalHtml = `<!doctype html><html><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/><title>Inline Terminal</title><style>${terminalCss}</style></head><body><script type="module">${terminalJs}</script></body></html>`
+await Bun.write(resolve(staticDir, "terminal-inline.html"), terminalHtml)
+await rm(resolve(staticDir, "terminal-inline.js"), { force: true })
+await rm(resolve(staticDir, "terminal-inline.css"), { force: true })
+console.log("Built WebUI and inline MCP Terminal assets")

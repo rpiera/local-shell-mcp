@@ -1857,3 +1857,33 @@ def test_live_git_route_reports_local_failure(tmp_path, monkeypatch):
         )
     assert response.status_code == 400
     assert "Local access is disabled" in response.json()["message"]
+
+@pytest.mark.asyncio
+async def test_inline_terminal_uses_scoped_live_channel(tmp_path, monkeypatch):
+    _configure(tmp_path, monkeypatch, auth="none")
+    mcp = build_mcp()
+    tools = {tool.name: tool for tool in await mcp.list_tools()}
+    terminal = tools["terminal_open"]
+    assert "workspace_open" in tools
+    uri = terminal.meta["ui"]["resourceUri"]
+    assert terminal.meta["openai/outputTemplate"] == uri
+    assert terminal.meta["openai/widgetAccessible"] is True
+    assert "session_id" in terminal.inputSchema["required"]
+    assert "logical_session_id" not in terminal.inputSchema["properties"]
+    resources = {str(resource.uri): resource for resource in await mcp.list_resources()}
+    assert resources[uri].mimeType == LIVE_RESOURCE_MIME
+    assert resources[uri].meta["ui"]["csp"]["connectDomains"] == [
+        "https://lsm.example.test", "wss://lsm.example.test",
+    ]
+    contents = list(await mcp.read_resource(uri))
+    assert "/ws/shell" in contents[0].content
+    assert "live_workspace_reconnect" in contents[0].content
+    assert "<iframe" not in contents[0].content.lower()
+    result = await mcp.call_tool("terminal_open", {"session_id": None, "machine": "local"})
+    assert isinstance(result, CallToolResult)
+    assert "token" not in result.structuredContent
+    token = result.meta["local-shell-mcp/live"]["token"]
+    channel = live_channel_module.get_live_channel_manager().authenticate(token)
+    assert channel is not None
+    assert channel.machine == "local"
+    assert token not in (tmp_path / "audit.jsonl").read_text()

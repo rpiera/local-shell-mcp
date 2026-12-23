@@ -5,6 +5,7 @@ from local_shell_mcp.tools import build_mcp
 
 CORE_TOOL_NAMES = {
     "workspace_open",
+    "terminal_open",
     "environment_get",
     "skill_list",
     "skill_load",
@@ -148,6 +149,7 @@ async def test_live_workspace_can_be_disabled_independently(tmp_path, monkeypatc
     resources = {str(resource.uri) for resource in await mcp.list_resources()}
 
     assert "workspace_open" not in tools
+    assert "terminal_open" not in tools
     assert "live_workspace_reconnect" not in tools
     assert not any("live-workspace" in uri for uri in resources)
     assert get_settings().ui_enabled is True
@@ -167,6 +169,7 @@ async def test_logical_sessions_can_be_disabled_from_surface(tmp_path, monkeypat
     assert "logical_session_id" not in tools["run_shell"].inputSchema["properties"]
     assert "logical_session_id" not in tools["file_read"].inputSchema["properties"]
     assert "workspace_open" in tools
+    assert "terminal_open" in tools
     assert "Logical Session" not in (mcp._mcp_server.instructions or "")  # noqa: SLF001
 
 
@@ -191,6 +194,7 @@ async def test_machine_capable_tools_use_optional_machine_arguments(tmp_path, mo
     tools = {tool.name: tool for tool in await build_mcp().list_tools()}
     machine_capable = {
         "workspace_open",
+        "terminal_open",
         "environment_get",
         "run_shell",
         "run_python",

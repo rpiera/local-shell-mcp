@@ -82,6 +82,8 @@ from .live_channel import (
     LIVE_RESOURCE_TEMPLATE_URI,
     LIVE_RESOURCE_URI,
     LIVE_RESOURCE_VERSIONED_URI,
+    TERMINAL_RESOURCE_URI,
+    TERMINAL_RESOURCE_VERSIONED_URI,
     get_live_channel_manager,
 )
 from .models import ToolResult
@@ -505,6 +507,29 @@ def _live_workspace_resource_meta() -> dict[str, Any]:
     }
 
 
+def _terminal_inline_html() -> str:
+    path = Path(__file__).resolve().parent / "ui_static" / "terminal-inline.html"
+    try:
+        return path.read_text(encoding="utf-8")
+    except OSError:
+        return "<html><body>Build the inline MCP terminal UI with bun run build:web.</body></html>"
+
+
+def _terminal_inline_resource_meta() -> dict[str, Any]:
+    meta = _live_workspace_resource_meta()
+    meta["ui"]["prefersBorder"] = True
+    meta["openai/widgetPrefersBorder"] = True
+    meta["openai/ui"] = {
+        "availableDisplayModes": ["inline", "fullscreen"],
+        "preferredDisplayMode": "inline",
+    }
+    meta["openai/widgetDescription"] = (
+        "A compact interactive xterm.js terminal connected to one authenticated "
+        "persistent shell on the selected worker."
+    )
+    return meta
+
+
 def _live_workspace_html() -> str:
     path = Path(__file__).resolve().parent / "ui_static" / "live-workspace.html"
     try:
@@ -608,6 +633,7 @@ def _safe_audit_result(tool_name: str, value: Any) -> Any:
         return sanitized
     if tool_name not in {
         "workspace_open",
+        "terminal_open",
         "open_live_workspace",
         "live_workspace_reconnect",
     } or not isinstance(serialized, dict):
@@ -844,6 +870,7 @@ def _install_logical_session_arguments(mcp: FastMCP) -> None:
         "session_manage",
         "plan_manage",
         "workspace_open",
+        "terminal_open",
         "open_live_workspace",
         "live_workspace_reconnect",
     }
@@ -1078,6 +1105,7 @@ def _install_mcp_tool_watchdogs(mcp: FastMCP, *, agent_dispatch: bool = False) -
                 "session_manage",
                 "plan_manage",
                 "workspace_open",
+                "terminal_open",
                 "open_live_workspace",
                 "live_workspace_reconnect",
             }
@@ -1092,7 +1120,7 @@ def _install_mcp_tool_watchdogs(mcp: FastMCP, *, agent_dispatch: bool = False) -
             if __tool_name not in explicit_session_tools and injected_session_id is not None:
                 call_arguments["logical_session_id"] = injected_session_id
 
-            if __tool_name in {"plan_manage", "workspace_open", "open_live_workspace"}:
+            if __tool_name in {"plan_manage", "workspace_open", "terminal_open", "open_live_workspace"}:
                 logical_session_id = call_arguments.get("session_id")
             elif __tool_name in {"live_workspace_reconnect", "session_manage"}:
                 logical_session_id = None
@@ -1134,6 +1162,7 @@ def _install_mcp_tool_watchdogs(mcp: FastMCP, *, agent_dispatch: bool = False) -
             tracks_session_activity = __tool_name not in {
                 "session_manage",
                 "workspace_open",
+                "terminal_open",
                 "open_live_workspace",
                 "live_workspace_reconnect",
             } and not (__tool_name == "plan_manage" and normalized_tool_action == "get")
@@ -1514,6 +1543,7 @@ READ_ONLY_OPEN_WORLD_TOOL_NAMES = {
 NON_DESTRUCTIVE_MUTATION_TOOL_NAMES = {
     "link_create",
     "workspace_open",
+    "terminal_open",
     "open_live_workspace",
 }
 
@@ -4580,6 +4610,22 @@ def _register_live_workspace_tools(
         del version
         return _live_workspace_html()
 
+    inline_resource_options = {
+        "name": "local-shell-mcp-inline-terminal",
+        "title": "Inline Terminal",
+        "description": "Interactive terminal embedded directly in the conversation.",
+        "mime_type": LIVE_RESOURCE_MIME,
+        "meta": _terminal_inline_resource_meta(),
+    }
+
+    @mcp.resource(TERMINAL_RESOURCE_URI, **inline_resource_options)
+    def terminal_inline_resource() -> str:
+        return _terminal_inline_html()
+
+    @mcp.resource(TERMINAL_RESOURCE_VERSIONED_URI, **inline_resource_options)
+    def terminal_versioned_resource() -> str:
+        return _terminal_inline_html()
+
     tool_meta = {
         **_oauth_meta(list(ALL_OAUTH_SCOPES)),
         "ui": {"resourceUri": LIVE_RESOURCE_VERSIONED_URI},
@@ -4685,6 +4731,38 @@ def _register_live_workspace_tools(
             live_id=None,
             session_id=session_id,
             app_reattach=False,
+        )
+
+    inline_tool_meta = {
+        **_oauth_meta(list(ALL_OAUTH_SCOPES)),
+        "ui": {"resourceUri": TERMINAL_RESOURCE_VERSIONED_URI},
+        "ui/resourceUri": TERMINAL_RESOURCE_VERSIONED_URI,
+        "openai/outputTemplate": TERMINAL_RESOURCE_VERSIONED_URI,
+        "openai/ui": {"preferredDisplayMode": "inline"},
+        "openai/widgetAccessible": True,
+        "openai/toolInvocation/invoking": "Opening inline terminal",
+        "openai/toolInvocation/invoked": "Terminal ready",
+    }
+
+    @mcp.tool(
+        structured_output=True,
+        annotations=ToolAnnotations(
+            readOnlyHint=True,
+            destructiveHint=False,
+            idempotentHint=True,
+            openWorldHint=False,
+        ),
+        meta=inline_tool_meta,
+    )
+    async def terminal_open(
+        session_id: str | None,
+        machine: str | None = None,
+        cwd: str = ".",
+    ) -> LiveChannelResult:
+        """Open an inline terminal MCP App for an authenticated worker session. The user controls terminal input; credentials are isolated to this app."""
+        return await build_live_channel_result(
+            machine=machine, cwd=cwd, live_id=None,
+            session_id=session_id, app_reattach=False,
         )
 
     @mcp.tool(

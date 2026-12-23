@@ -41,6 +41,21 @@ def _versioned_live_resource_uri() -> str:
 LIVE_RESOURCE_VERSIONED_URI = _versioned_live_resource_uri()
 
 
+# Independent inline MCP App resource. Keep version in URI to avoid cached
+# ChatGPT views when changing bundled terminal JS and CSS.
+_TERMINAL_RESOURCE_PATH = Path(__file__).resolve().parent / "ui_static" / "terminal-inline.html"
+TERMINAL_RESOURCE_URI = "ui://local-shell-mcp/terminal-inline.html"
+
+def _versioned_terminal_resource_uri() -> str:
+    try:
+        digest = hashlib.sha256(_TERMINAL_RESOURCE_PATH.read_bytes()).hexdigest()[:16]
+    except OSError:
+        digest = "unbuilt"
+    return f"ui://local-shell-mcp/terminal-inline-{digest}.html"
+
+TERMINAL_RESOURCE_VERSIONED_URI = _versioned_terminal_resource_uri()
+
+
 def _compat_live_resource_uris() -> tuple[str, ...]:
     try:
         versions = json.loads(_LIVE_RESOURCE_ALIASES_PATH.read_text(encoding="utf-8"))

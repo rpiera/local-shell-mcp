@@ -1,0 +1,21 @@
+@import "@xterm/xterm/css/xterm.css";
+:root{color-scheme:dark;--bg:#0c131e;--fg:#e6edf7;--muted:#91a0b6;--border:#243247;font:13px system-ui,-apple-system,sans-serif}
+*{box-sizing:border-box}
+html,body{margin:0;width:100%;height:100%;background:transparent}
+.terminal-app{display:flex;flex-direction:column;height:clamp(360px,60vh,640px);min-height:360px;background:var(--bg);color:var(--fg);border:1px solid var(--border);border-radius:12px;overflow:hidden}
+.toolbar{display:flex;gap:8px;align-items:center;padding:9px 12px;border-bottom:1px solid var(--border);flex-wrap:wrap;background:#141e2b}
+.toolbar strong{font-size:13px}.label{font-size:12px;color:var(--muted);padding-right:3px}
+.dot{width:7px;height:7px;background:#e2b45b;border-radius:50%;flex-shrink:0}
+.dot.ready{background:#49c78d}.dot.error{background:#e36f85}
+button,select{padding:7px 9px;border-radius:7px;border:1px solid #37485d;color:var(--fg);background:#203049;font:inherit;cursor:pointer}
+button:hover{background:#304366}
+#terminal-session{width:min(220px,34vw);min-width:110px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;margin-right:auto}
+#console{flex:1;min-height:160px;padding:9px 10px;overflow:hidden;background:#101722}
+.xterm{height:100%} .xterm-screen{overflow:hidden}
+#command-form{display:flex;gap:8px;align-items:center;padding:8px 10px;border-top:1px solid var(--border);background:#121d2b}
+#command-form label{color:#a0baf1;font-family:monospace}
+#command-input{min-width:0;flex:1;border:0;outline:none;background:transparent;color:var(--fg);font:13px ui-monospace,SFMono-Regular,Consolas,monospace}
+#command-form button{background:#2c66be;border:1px solid #4b86d5}
+footer{display:flex;gap:8px;justify-content:space-between;color:var(--muted);font-size:11px;padding:5px 12px;border-top:1px solid var(--border)}
+@media(max-width:560px){.terminal-app{height:420px}.label{display:none}.toolbar{gap:5px;padding:7px}#terminal-session{min-width:90px}button,select{padding:6px}}
+html[data-display-mode="fullscreen"] .terminal-app{height:100vh;max-height:none;border:0;border-radius:0}
